@@ -1,0 +1,46 @@
+package com.mycompany.mavenproject4;
+
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
+import java.util.Objects;
+
+/**
+ * High-performance cryptographic utility functions for hashing and hex translation.
+ */
+public final class CryptoUtils {
+    private static final HexFormat HEX = HexFormat.of().withLowerCase();
+
+    private CryptoUtils() {}
+
+    public static byte[] sha256(byte[] input) {
+        Objects.requireNonNull(input, "input");
+        try {
+            return MessageDigest.getInstance("SHA-256").digest(input);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
+        }
+    }
+
+    public static byte[] doubleSha256(byte[] input) {
+        return sha256(sha256(input));
+    }
+
+    public static String bytesToHex(byte[] bytes) {
+        Objects.requireNonNull(bytes, "bytes");
+        return HEX.formatHex(bytes);
+    }
+
+    public static byte[] hexToBytes(String hex) {
+        Objects.requireNonNull(hex, "hex");
+        return HEX.parseHex(hex);
+    }
+
+    public static String sha256Hex(byte[] bytes) {
+        return bytesToHex(sha256(bytes));
+    }
+
+    public static String doubleSha256Hex(byte[] bytes) {
+        return bytesToHex(doubleSha256(bytes));
+    }
+}

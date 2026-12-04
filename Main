@@ -1,0 +1,74 @@
+package com.mycompany.mavenproject4;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+
+/**
+ * Core entry point for the network. Runs transactions, mines, and validates persistence.
+ */
+public final class Main {
+
+    public static void main(String[] args) {
+        System.out.println("=== Starting MyCoin Core Application Environment ===");
+        
+        try {
+            Path tmpDir = Files.createTempDirectory("mycoin_data_");
+            System.out.println("Node Storage Path: " + tmpDir.toAbsolutePath());
+            
+            BlockchainStorage chainStorage = new BlockchainStorage(tmpDir.toString());
+            WalletStorage minerWalletStorage = new WalletStorage(tmpDir.resolve("miner.wallet").toString());
+            
+            Wallet minerWallet = new Wallet();
+            Wallet userWallet = new Wallet();
+            minerWalletStorage.save(minerWallet);
+
+            Blockchain blockchain = new Blockchain();
+            Transaction genesisTx = Transaction.coinbase(minerWallet.address(), Blockchain.SUBSIDY);
+            Block genesisTemplate = Block.genesis(System.currentTimeMillis(), 1L, 42, List.of(genesisTx));
+            
+            MiningEngine.MiningResult genesisMine = MiningEngine.mineDeterministic(genesisTemplate, 5_000_000);
+            if (!genesisMine.success()) throw new IllegalStateException("Genesis mining failed.");
+            
+            blockchain.addGenesis(genesisMine.mined());
+            System.out.println("Genesis initialized. Miner balance: " + blockchain.balanceOf(minerWallet.address()));
+
+            byte[] dummySig = new byte[64];
+            Transaction.Input rawInput = new Transaction.Input(genesisTx.txId(), 0, dummySig, minerWallet.publicKeyBytes());
+            
+            List<Transaction.Output> outputs = List.of(
+                new Transaction.Output(20L, userWallet.address()),
+                new Transaction.Output(30L, minerWallet.address())
+            );
+            
+            Transaction txTemplate = Transaction.create(List.of(rawInput), outputs, 0L);
+            byte[] signature = minerWallet.sign(txTemplate.sighash(0));
+            
+            Transaction finalTx = Transaction.create(
+                List.of(new Transaction.Input(genesisTx.txId(), 0, signature, minerWallet.publicKeyBytes())), outputs, 0L
+            );
+
+            Transaction block1Coinbase = Transaction.coinbase(minerWallet.address(), Blockchain.SUBSIDY);
+            Block block1Template = Block.seal(blockchain.latest().hash(), System.currentTimeMillis(), 1L, 0L, 7, List.of(block1Coinbase, finalTx));
+            
+            System.out.println("Mining Block 1...");
+            MiningEngine.MiningResult block1Mine = MiningEngine.mine(block1Template, 5_000_000);
+            if (!block1Mine.success()) throw new IllegalStateException("Block 1 mining failed.");
+            
+            blockchain.addBlock(block1Mine.mined());
+            System.out.println("Block 1 added. Miner balance: " + blockchain.balanceOf(minerWallet.address()));
+            System.out.println("User balance: " + blockchain.balanceOf(userWallet.address()));
+
+            chainStorage.save(blockchain);
+            Blockchain reloaded = chainStorage.load();
+            System.out.println("Storage verified. Reloaded chain height: " + reloaded.height());
+            
+            System.out.println("=== Run Finalized Successfully ===");
+            
+        } catch (IOException | RuntimeException e) {
+            System.err.println("Execution failure occurred: " + e.getMessage());
+            e.printStackTrace();
+        }
+    }
+}
